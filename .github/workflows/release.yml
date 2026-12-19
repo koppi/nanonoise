@@ -46,6 +46,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates sudo
+          git config --global --add safe.directory '*'
 
       - uses: actions/checkout@v4
 
@@ -135,6 +136,7 @@ jobs:
           install: >-
             mingw-w64-ucrt-x86_64-toolchain
             mingw-w64-ucrt-x86_64-qt5
+            mingw-w64-ucrt-x86_64-make
 
       - name: Build with qmake
         shell: msys2 {0}
