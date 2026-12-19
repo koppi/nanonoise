@@ -39,6 +39,8 @@ code was tested to compile and run under Linux.
    
 ## Install and compile nanonoise from source code
 
+### Linux (Ubuntu / Debian)
+
 First install the development packages needed to build nanonoise:
 
 ```bash
@@ -66,12 +68,38 @@ sudo cp nanonoise /usr/local/bin
 nanonoise &
 ```
 
+### macOS
+
+Install Qt 5 (Homebrew example):
+
+```bash
+brew install qt@5
+```
+
+Clone and build:
+
+```bash
+git clone git://github.com/koppi/nanonoise.git
+cd nanonoise
+/opt/homebrew/opt/qt@5/bin/qmake nanonoise.pro
+make -j$(sysctl -n hw.ncpu)
+```
+
+Run the app:
+
+```bash
+open nanonoise.app
+```
+
+Notes:
+- On macOS, nanonoise uses CoreMIDI for MIDI input/output and posts synthetic key events to control Renoise.
+- You may need to grant Accessibility (and possibly Input Monitoring) permission in System Settings so nanonoise can send keystrokes to Renoise.
+- The MIDI input port list is refreshed when opening the "MIDI in port" menu.
+
 ## Supported operating systems
 
 - [x] Linux - Ubuntu 22.04 - 26.04 LTS.
-- [ ] MacOS - (not tested so far):
-   Needs a bit of tweaking in the source code.
-   Please send patches and give feedback!
+- [x] macOS - builds with Qt 5 (Homebrew) and CoreMIDI (tested on Apple Silicon).
 - [ ] Windows - (not tested so far):
    Needs lot of tweaking in the source code.
    Send patches and give feedback!
