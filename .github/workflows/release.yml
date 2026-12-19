@@ -144,7 +144,9 @@ jobs:
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
           cd $env:GITHUB_WORKSPACE
-          & "C:\msys64\ucrt64\bin\qmake-qt5.exe" nanonoise.pro
+          & "C:\msys64\ucrt64\bin\qmake-qt5.exe" -query 2>&1
+          & "C:\msys64\ucrt64\bin\qmake-qt5.exe" nanonoise.pro 2>&1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build with make
         shell: pwsh
