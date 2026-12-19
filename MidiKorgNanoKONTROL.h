@@ -41,6 +41,7 @@ class MidiKorgNanoKONTROL : public QMainWindow {
 
  private slots:
   void selectMIDIInputPort();
+  void refreshMidiInputPorts();
   void toggleMIDIMapping();
   void clearMIDIMapping();
   void clearReMapping();

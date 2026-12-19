@@ -13,8 +13,7 @@ unix:QMAKE_DEL_DIR = /bin/rm -rf
 
 mac {
     DEFINES += __MACOSX_CORE__
-    LIBS += -framework CoreMidi -framework CoreAudio -framework CoreFoundation
-    CONFIG += x86 ppc
+    LIBS += -framework CoreMidi -framework CoreAudio -framework CoreFoundation -framework ApplicationServices -framework AppKit
     ICON = images/icon.icns
 }
 

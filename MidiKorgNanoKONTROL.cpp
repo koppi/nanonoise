@@ -241,13 +241,21 @@ void MidiKorgNanoKONTROL::initRenoiseMenu()
   }
 
   midiInMenu = new QMenu(tr("MIDI in port"), this);
+  connect(midiInMenu, SIGNAL(aboutToShow()), this, SLOT(refreshMidiInputPorts()));
+  refreshMidiInputPorts();
+}
+
+void MidiKorgNanoKONTROL::refreshMidiInputPorts()
+{
+  midiInMenu->clear();
+  midiInputPortActions.clear();
+
   QAction *midiNone = new QAction(tr("none"), this);
   midiNone->setData("none");
   midiNone->setCheckable(true);
-  midiNone->setChecked(true);
+  midiNone->setChecked(midiInPortName.isEmpty() || midiInPortName == "none");
   connect(midiNone, SIGNAL(triggered()), this, SLOT(selectMIDIInputPort()));
   midiInputPortActions.append(midiNone);
-
   midiInMenu->addAction(midiNone);
   midiInMenu->addSeparator();
 
@@ -256,9 +264,29 @@ void MidiKorgNanoKONTROL::initRenoiseMenu()
       QAction *b = new QAction(inputs.at(i), this);
       b->setData(inputs.at(i));
       b->setCheckable(true);
+      b->setChecked(inputs.at(i) == midiInPortName);
       connect(b, SIGNAL(triggered()), this, SLOT(selectMIDIInputPort()));
       midiInMenu->addAction(b);
       midiInputPortActions.append(b);
+  }
+
+  // Ensure the current selection is reflected even if the port is not present.
+  bool found = (midiInPortName.isEmpty() || midiInPortName == "none");
+  for (int i = 0; i < midiInputPortActions.size(); ++i) {
+    if (midiInputPortActions.at(i)->data().value<QString>() == midiInPortName) {
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    QAction *missing = new QAction(midiInPortName + tr(" (not found)"), this);
+    missing->setData(midiInPortName);
+    missing->setCheckable(true);
+    missing->setChecked(true);
+    missing->setEnabled(false);
+    midiInMenu->addSeparator();
+    midiInMenu->addAction(missing);
+    midiInputPortActions.append(missing);
   }
 }
 

@@ -15,7 +15,7 @@ public:
   QString m_identifier;
   QHash<QString, QList<RenoiseKeyBinding> > bindings;
 
-  RenoiseCategory( QString identifier );
+  RenoiseCategory( QString identifier = "" );
   RenoiseCategory( const QDomElement &e );
 };
 

@@ -2,7 +2,7 @@
 
 #include "RenoiseCategory.h"
 
-RenoiseCategory::RenoiseCategory( QString iIdentifier = "")
+RenoiseCategory::RenoiseCategory( QString iIdentifier )
 {
   m_identifier = iIdentifier;
 }
