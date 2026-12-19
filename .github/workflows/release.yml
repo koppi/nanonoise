@@ -131,24 +131,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Qt via chocolatey
+      - name: Diagnose Windows Qt tools
         shell: pwsh
         run: |
-          choco list --local-only qtbase 2>&1 | Out-String
-          choco install qtbase --yes --no-progress 2>&1 | Out-String
+          Write-Host "=== PATH ==="
+          $env:PATH
+          Write-Host "=== where qmake ==="
+          Get-Command qmake -ErrorAction SilentlyContinue | Format-List -Property Name, Source
+          Get-Command qmake-qt5 -ErrorAction SilentlyContinue | Format-List -Property Name, Source
+          Get-Command qmake6 -ErrorAction SilentlyContinue | Format-List -Property Name, Source
+          Write-Host "=== C:\Qt ==="
+          Get-ChildItem -Path "C:\Qt" -Recurse -Filter "qmake.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
+          Write-Host "=== C:\msys64 ==="
+          Get-ChildItem -Path "C:\msys64\ucrt64\bin" -Filter "qmake*.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
 
       - name: Build with qmake
         shell: pwsh
         run: |
           $env:PATH = "C:\ProgramData\chocolatey\bin;" + $env:PATH
           cd $env:GITHUB_WORKSPACE
-          Get-Command qmake -ErrorAction SilentlyContinue
-          Get-Command qmake-qt5 -ErrorAction SilentlyContinue
-          Get-ChildItem "C:\ProgramData\chocolatey\lib\q*" -Recurse -Filter "*.exe" | Select-Object -First 5 -ExpandProperty FullName | Out-String
-          & qmake nanonoise.pro 2>&1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & make 2>&1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          qmake nanonoise.pro
+          make
 
       - name: Collect executable and Qt runtime
         shell: bash
