@@ -141,29 +141,33 @@ jobs:
             mingw-w64-ucrt-x86_64-make
 
       - name: Build with qmake
-        shell: pwsh
+        shell: cmd
         run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
-          cd $env:GITHUB_WORKSPACE
-          qmake-qt5 -v
-          qmake-qt5 nanonoise.pro
+          cd "%GITHUB_WORKSPACE%"
+          set PATH=C:\msys64\ucrt64\bin;%PATH%
+          where qmake-qt5.exe
+          where qmake.exe
+          qmake nanonoise.pro
 
       - name: Build with make
-        shell: pwsh
+        shell: cmd
         run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
-          cd $env:GITHUB_WORKSPACE
+          cd "%GITHUB_WORKSPACE%"
+          set PATH=C:\msys64\ucrt64\bin;%PATH%
           make
 
       - name: Collect executable and Qt runtime
-        shell: pwsh
+        shell: cmd
         run: |
-          $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
-          cd $env:GITHUB_WORKSPACE
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $exe = Get-ChildItem -Path . -Filter nanonoise.exe -Recurse | Where-Object { $_.DirectoryName -notlike "*\dist*" } | Select-Object -First 1
-          if (-not $exe) { throw "nanonoise.exe not found" }
-          Copy-Item $exe.FullName dist\nanonoise.exe
+          cd "%GITHUB_WORKSPACE%"
+          set PATH=C:\msys64\ucrt64\bin;%PATH%
+          mkdir dist 2>nul || true
+          set exe=
+          for /f "delims=" %%a in ('dir /s /b nanonoise.exe') do (
+            echo "%%a" | findstr /i /c:"\\dist\\" >nul || set "exe=%%a"
+          )
+          if "%exe%"=="" exit 1
+          copy "%exe%" dist\nanonoise.exe
           windeployqt --release --compiler-runtime --no-translations --no-opengl-sw --dir dist dist\nanonoise.exe
 
       - name: Write NSIS script
