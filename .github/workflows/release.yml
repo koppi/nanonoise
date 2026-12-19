@@ -141,19 +141,14 @@ jobs:
             mingw-w64-ucrt-x86_64-make
 
       - name: Build with qmake
-        shell: bash
+        shell: msys2 {0}
         run: |
           cd "$GITHUB_WORKSPACE"
-          /c/msys64/ucrt64/bin/qmake-qt5 nanonoise.pro
-
-      - name: Build with make
-        shell: bash
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          /c/msys64/ucrt64/bin/make -j$(nproc)
+          qmake nanonoise.pro
+          make
 
       - name: Collect executable and Qt runtime
-        shell: bash
+        shell: msys2 {0}
         run: |
           cd "$GITHUB_WORKSPACE"
           set -e
@@ -161,7 +156,7 @@ jobs:
           exe="$(find . -type f -name 'nanonoise.exe' -not -path './dist/*' | head -n 1)"
           test -n "$exe"
           cp "$exe" dist/nanonoise.exe
-          /c/msys64/ucrt64/bin/windeployqt --release --compiler-runtime --no-translations \
+          windeployqt --release --compiler-runtime --no-translations \
             --no-opengl-sw --dir dist dist/nanonoise.exe
 
       - name: Write NSIS script
