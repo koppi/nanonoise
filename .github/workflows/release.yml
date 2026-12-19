@@ -1,0 +1,252 @@
+name: Release (rolling)
+
+# Rolling release: there is no version tag. Every push to main replaces the
+# single "rolling" GitHub release and its assets. Asset file names are kept
+# free of version numbers. The only version that exists is internal to the
+# .deb (dpkg needs one); it is derived from the commit time so apt can still
+# order updates correctly.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rolling-release
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Debian package (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            name: ubuntu-22.04
+            suite: jammy
+          - image: ubuntu:24.04
+            name: ubuntu-24.04
+            suite: noble
+          - image: debian:bookworm
+            name: debian-bookworm
+            suite: bookworm
+          - image: debian:trixie
+            name: debian-trixie
+            suite: trixie
+    steps:
+      # The bare distro images have no git, which actions/checkout needs.
+      - name: Install checkout prerequisites
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates sudo
+
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential debhelper fakeroot pkg-config \
+            qtbase5-dev libasound2-dev libx11-dev libxtst-dev
+
+      - name: Set rolling package version
+        run: |
+          # Commit time + short sha: monotonically increasing for apt, but it
+          # never appears in a release tag or in an uploaded file name.
+          version="0.0+git$(TZ=UTC git log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd)+g$(git rev-parse --short=8 HEAD)"
+          {
+            echo "nanonoise ($version) ${{ matrix.suite }}; urgency=medium"
+            echo
+            echo "  * Rolling build ${GITHUB_SHA}"
+            echo
+            echo " -- nanonoise CI <ci@users.noreply.github.com>  $(LC_ALL=C date -R)"
+            echo
+            cat debian/changelog
+          } > debian/changelog.new
+          mv debian/changelog.new debian/changelog
+
+      - name: Build binary package
+        run: dpkg-buildpackage -b -us -uc -rfakeroot
+
+      - name: Rename artifact
+        run: |
+          deb="$(find .. -maxdepth 1 -name 'nanonoise_*.deb' | head -n 1)"
+          test -n "$deb"
+          cp "$deb" "nanonoise-${{ matrix.name }}.deb"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rolling-deb-${{ matrix.name }}
+          path: nanonoise-${{ matrix.name }}.deb
+          if-no-files-found: error
+
+  macos:
+    name: macOS DMG
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        run: brew install qtbase
+
+      - name: Build app bundle and create DMG
+        run: |
+          set -euo pipefail
+          QT_PREFIX="$(brew --prefix qtbase)"
+          export PATH="$QT_PREFIX/bin:$PATH"
+          QMAKE="$(command -v qmake6 || command -v qmake)"
+          "$QMAKE" nanonoise.pro
+          make -j"$(sysctl -n hw.ncpu)"
+
+          # Homebrew Qt 6 ships a broader plugin set than a widgets-only app
+          # needs; deploy frameworks first, then only the cocoa platform plugin.
+          macdeployqt nanonoise.app -always-overwrite -no-plugins
+          plugin_dir="nanonoise.app/Contents/PlugIns/platforms"
+          mkdir -p "$plugin_dir"
+          cp "$(qmake -query QT_INSTALL_PLUGINS)/platforms/libqcocoa.dylib" "$plugin_dir/"
+          macdeployqt nanonoise.app -always-overwrite -no-plugins \
+            -executable="$plugin_dir/libqcocoa.dylib"
+
+          hdiutil create -volname nanonoise -srcfolder nanonoise.app \
+            -ov -format UDZO nanonoise-macos-arm64.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rolling-dmg-macos-arm64
+          path: nanonoise-macos-arm64.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows NSIS installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-qt5
+
+      - name: Build with qmake
+        shell: msys2 {0}
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          qmake_bin="$(command -v qmake-qt5 || command -v qmake)"
+          "$qmake_bin" nanonoise.pro
+          make -j"$(nproc)"
+
+      - name: Collect executable and Qt runtime
+        shell: msys2 {0}
+        run: |
+          set -e
+          mkdir -p dist
+          exe="$(find . -type f -name 'nanonoise.exe' -not -path './dist/*' | head -n 1)"
+          test -n "$exe"
+          cp "$exe" dist/nanonoise.exe
+          windeployqt --release --compiler-runtime --no-translations \
+            --no-opengl-sw --dir dist dist/nanonoise.exe
+
+      - name: Write NSIS script
+        shell: pwsh
+        run: |
+          @'
+          Name "nanonoise"
+          Caption "nanonoise Setup"
+          OutFile "nanonoise-install.exe"
+          InstallDir "$PROGRAMFILES\nanonoise"
+          RequestExecutionLevel admin
+          SetCompressor lzma
+
+          Page directory
+          Page instfiles
+
+          UninstPage uninstConfirm
+          UninstPage instfiles
+
+          Section "nanonoise (required)"
+            SectionIn RO
+            SetOutPath "$INSTDIR"
+            File /r "dist\*.*"
+            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise" "DisplayName" "nanonoise"
+            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise" "UninstallString" '"$INSTDIR\uninstall.exe"'
+            WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise" "NoModify" 1
+            WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise" "NoRepair" 1
+            WriteUninstaller "$INSTDIR\uninstall.exe"
+          SectionEnd
+
+          Section "Start Menu Shortcuts"
+            CreateDirectory "$SMPROGRAMS\nanonoise"
+            CreateShortcut "$SMPROGRAMS\nanonoise\nanonoise.lnk" "$INSTDIR\nanonoise.exe"
+            CreateShortcut "$SMPROGRAMS\nanonoise\Uninstall.lnk" "$INSTDIR\uninstall.exe"
+          SectionEnd
+
+          Section "Uninstall"
+            DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise"
+            Delete "$SMPROGRAMS\nanonoise\*.lnk"
+            RMDir "$SMPROGRAMS\nanonoise"
+            RMDir /r "$INSTDIR"
+          SectionEnd
+          '@ | Set-Content -Path installer.nsi -Encoding utf8
+
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis) {
+            foreach ($candidate in @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")) {
+              if (Test-Path $candidate) { $makensis = $candidate; break }
+            }
+          }
+          if (-not $makensis) { throw "makensis not found" }
+          & $makensis installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Move-Item -Force nanonoise-install.exe nanonoise-windows.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rolling-exe-windows
+          path: nanonoise-windows.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish rolling release
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rolling-*
+          path: dist
+          merge-multiple: true
+
+      - name: List assets
+        run: ls -lh dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rolling
+          target_commitish: ${{ github.sha }}
+          name: Rolling release
+          body: |
+            Latest build of `main` (${{ github.sha }}). This release is updated
+            on every push; use the `rolling` tag to always get the newest build.
+          make_latest: true
+          prerelease: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          files: dist/*
