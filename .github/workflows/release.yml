@@ -144,8 +144,14 @@ jobs:
         shell: pwsh
         run: |
           cd $env:GITHUB_WORKSPACE
-          & "C:\msys64\ucrt64\bin\qmake-qt5.exe" nanonoise.pro
-          & "C:\msys64\ucrt64\bin\make.exe" -j$env:NUMBER_OF_PROCESSORS
+          $qmake = "C:\msys64\ucrt64\bin\qmake-qt5.exe"
+          if (-not (Test-Path $qmake)) { throw "qmake-qt5.exe not found at $qmake" }
+          & $qmake nanonoise.pro
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $make = "C:\msys64\ucrt64\bin\make.exe"
+          if (-not (Test-Path $make)) { throw "make.exe not found at $make" }
+          & $make -j$env:NUMBER_OF_PROCESSORS
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Collect executable and Qt runtime
         shell: pwsh
@@ -155,7 +161,9 @@ jobs:
           $exe = Get-ChildItem -Path . -Filter nanonoise.exe -Recurse | Where-Object { $_.DirectoryName -notlike "*\dist*" } | Select-Object -First 1
           if (-not $exe) { throw "nanonoise.exe not found" }
           Copy-Item $exe.FullName dist\nanonoise.exe
-          & "C:\msys64\ucrt64\bin\windeployqt.exe" --release --compiler-runtime --no-translations --no-opengl-sw --dir dist dist\nanonoise.exe
+          $windeployqt = "C:\msys64\ucrt64\bin\windeployqt.exe"
+          if (-not (Test-Path $windeployqt)) { throw "windeployqt.exe not found at $windeployqt" }
+          & $windeployqt --release --compiler-runtime --no-translations --no-opengl-sw --dir dist dist\nanonoise.exe
 
       - name: Write NSIS script
         shell: pwsh
