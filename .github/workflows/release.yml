@@ -141,38 +141,28 @@ jobs:
             mingw-w64-ucrt-x86_64-make
 
       - name: Build with qmake
-        shell: pwsh
+        shell: bash
         run: |
-          cd $env:GITHUB_WORKSPACE
-          $qmake = "C:\msys64\ucrt64\bin\qmake-qt5.exe"
-          if (-not (Test-Path $qmake)) { throw "qmake-qt5.exe not found" }
-          Write-Host "Running: $qmake nanonoise.pro"
-          & $qmake nanonoise.pro 2>&1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cd "$GITHUB_WORKSPACE"
+          /c/msys64/ucrt64/bin/qmake-qt5 nanonoise.pro
 
       - name: Build with make
-        shell: pwsh
+        shell: bash
         run: |
-          cd $env:GITHUB_WORKSPACE
-          $make = "C:\msys64\ucrt64\bin\make.exe"
-          if (-not (Test-Path $make)) { throw "make.exe not found" }
-          Write-Host "Running: $make -j$env:NUMBER_OF_PROCESSORS"
-          & $make -j$env:NUMBER_OF_PROCESSORS 2>&1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cd "$GITHUB_WORKSPACE"
+          /c/msys64/ucrt64/bin/make -j$(nproc)
 
       - name: Collect executable and Qt runtime
-        shell: pwsh
+        shell: bash
         run: |
-          cd $env:GITHUB_WORKSPACE
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $exe = Get-ChildItem -Path . -Filter nanonoise.exe -Recurse | Where-Object { $_.DirectoryName -notlike "*\dist*" } | Select-Object -First 1
-          if (-not $exe) { throw "nanonoise.exe not found" }
-          Write-Host "Found exe: $($exe.FullName)"
-          Copy-Item $exe.FullName dist\nanonoise.exe
-          $windeployqt = "C:\msys64\ucrt64\bin\windeployqt.exe"
-          if (-not (Test-Path $windeployqt)) { throw "windeployqt.exe not found" }
-          Write-Host "Running: windeployqt"
-          & $windeployqt --release --compiler-runtime --no-translations --no-opengl-sw --dir dist dist\nanonoise.exe 2>&1
+          cd "$GITHUB_WORKSPACE"
+          set -e
+          mkdir -p dist
+          exe="$(find . -type f -name 'nanonoise.exe' -not -path './dist/*' | head -n 1)"
+          test -n "$exe"
+          cp "$exe" dist/nanonoise.exe
+          /c/msys64/ucrt64/bin/windeployqt --release --compiler-runtime --no-translations \
+            --no-opengl-sw --dir dist dist/nanonoise.exe
 
       - name: Write NSIS script
         shell: pwsh
