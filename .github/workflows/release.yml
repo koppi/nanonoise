@@ -144,8 +144,8 @@ jobs:
         shell: msys2 {0}
         run: |
           cd "$GITHUB_WORKSPACE"
-          qmake_bin="$(command -v qmake-qt5 || command -v qmake)"
-          "$qmake_bin" nanonoise.pro
+          export PATH="/ucrt64/bin:$PATH"
+          qmake-qt5 nanonoise.pro
           make -j"$(nproc)"
 
       - name: Collect executable and Qt runtime
