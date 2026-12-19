@@ -55,6 +55,8 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential debhelper fakeroot pkg-config \
             qtbase5-dev libasound2-dev libx11-dev libxtst-dev
+          rm -f debian/files debian/nanonoise.substvars debian/nanonoise.debhelper.log
+          rm -rf debian/tmp
 
       - name: Set rolling package version
         run: |
@@ -144,7 +146,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           qmake_bin="$(command -v qmake-qt5 || command -v qmake)"
           "$qmake_bin" nanonoise.pro
-          make -j"$(nproc)"
+          mingw32-make -j"$(nproc)"
 
       - name: Collect executable and Qt runtime
         shell: msys2 {0}

@@ -40,6 +40,10 @@ nanonoise
 
 # Debian build artefacts
 build-stamp
+debian/files
+debian/nanonoise.substvars
+debian/nanonoise.debhelper.log
+debian/tmp/
 
 # VI artefacts
 *.swp
