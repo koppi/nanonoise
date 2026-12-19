@@ -146,7 +146,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           qmake_bin="$(command -v qmake-qt5 || command -v qmake)"
           "$qmake_bin" nanonoise.pro
-          mingw32-make -j"$(nproc)"
+          make -j"$(nproc)"
 
       - name: Collect executable and Qt runtime
         shell: msys2 {0}
