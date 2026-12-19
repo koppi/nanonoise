@@ -145,12 +145,15 @@ jobs:
         run: |
           cd $env:GITHUB_WORKSPACE
           $qmake = "C:\msys64\ucrt64\bin\qmake-qt5.exe"
-          if (-not (Test-Path $qmake)) { throw "qmake-qt5.exe not found at $qmake" }
-          & $qmake nanonoise.pro
+          if (-not (Test-Path $qmake)) { $qmake = "C:\msys64\ucrt64\bin\qmake.exe" }
+          if (-not (Test-Path $qmake)) { throw "qmake not found" }
+          Write-Host "Using qmake: $qmake"
+          & $qmake nanonoise.pro 2>&1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $make = "C:\msys64\ucrt64\bin\make.exe"
-          if (-not (Test-Path $make)) { throw "make.exe not found at $make" }
-          & $make -j$env:NUMBER_OF_PROCESSORS
+          if (-not (Test-Path $make)) { throw "make.exe not found" }
+          Write-Host "Using make: $make"
+          & $make -j$env:NUMBER_OF_PROCESSORS 2>&1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Collect executable and Qt runtime
