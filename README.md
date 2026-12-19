@@ -6,7 +6,7 @@ commands.
 
 The app was originally written for the KORG nanoKONTROL midi controller,
 however it should also work with other midi controller hardware. The source
-code was tested to compile and run under Linux.
+code builds with Qt 5 or Qt 6 and runs under Linux (X11 and Wayland) and macOS.
 
 ![nanonoise-midi-mapping-mode](https://github.com/koppi/nanonoise/raw/gh-pages/nanonoise-midi-mapping-mode.png "midi mapping mode")
 
@@ -20,6 +20,8 @@ code was tested to compile and run under Linux.
  - Sends a key press- and release event triggered by a midi mmc command.
  - Parses your most recent ~/.renoise/V??????/KeyBindings.xml to get the
    knowledge about Renoise keystroke actions.
+ - Works on X11 (via XTEST) and on Wayland (via a virtual uinput keyboard);
+   the backend is selected automatically from the session type.
 
 * Virtual midi output port
  - Forwards only midi cc messages which are not mapped to trigger keystrokes.
@@ -41,10 +43,26 @@ code was tested to compile and run under Linux.
 
 ### Linux (Ubuntu / Debian)
 
-First install the development packages needed to build nanonoise:
+First install the development packages needed to build nanonoise. With Qt 5:
 
 ```bash
-sudo apt -y install libqt5x11extras5-dev qtbase5-dev libasound2-dev libx11-dev libxtst-dev
+sudo apt -y install qtbase5-dev libasound2-dev libx11-dev libxtst-dev
+```
+
+Or, to build against Qt 6:
+
+```bash
+sudo apt -y install qt6-base-dev libasound2-dev libx11-dev libxtst-dev
+```
+
+nanonoise detects the session type at startup. On X11, keystrokes are sent
+through XTEST. On Wayland, a virtual keyboard is created via `/dev/uinput`, so
+the user running nanonoise needs access to that device. On Debian/Ubuntu this
+is usually granted by adding the user to the `input` group (log out and back in
+afterwards):
+
+```bash
+sudo usermod -aG input $USER
 ```
 
 Then download the application's source code from the github.com repository:
@@ -57,7 +75,7 @@ git clone git://github.com/koppi/nanonoise.git
 
 ```bash
 cd nanonoise
-qmake
+qmake          # use qmake6 instead to build with Qt 6
 make -j$(nproc)
 ```
 
@@ -125,7 +143,7 @@ foreground window, so Renoise must be focused for the mapped actions to work.
 
 ## Supported operating systems
 
-- [x] Linux - Ubuntu 22.04 - 26.04 LTS.
+- [x] Linux - Ubuntu 22.04 - 26.04 LTS (X11 and Wayland, Qt 5 or Qt 6).
 - [x] macOS - builds with Qt 5 (Homebrew) and CoreMIDI (tested on Apple Silicon).
 - [x] Windows - builds with MSYS2/MinGW and Qt 5 or Qt 6, using WinMM MIDI and native key events.
 

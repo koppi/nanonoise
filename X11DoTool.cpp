@@ -8,33 +8,54 @@
 #include <Carbon/Carbon.h> // for kVK_* constants
 #elif defined(Q_OS_WIN)
 #include <windows.h>
-#elif defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5 */
+#elif defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5/Qt6 */
   #include <X11/extensions/XTest.h>
+  #define XK_MISCELLANY
+  #define XK_LATIN1
   #include <X11/keysymdef.h>
+
+  #include <fcntl.h>
+  #include <unistd.h>
+  #include <sys/time.h>
+  #include <cerrno>
+  #include <cstring>
+  #include <cstdlib>
+  #include <linux/uinput.h>
+  #include <linux/input-event-codes.h>
 #endif
 
 X11DoTool::X11DoTool(QWidget *parent)
+#if defined(Q_OS_MAC)
+  : m_parent(parent)
+#elif defined(Q_OS_WIN)
+  : sendKeys(NULL), m_parent(parent)
+#elif defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5/Qt6 */
+  : backend(NoBackend), dpy(NULL), uinputFd(-1), m_parent(parent)
+#endif
 {
-  m_parent = parent;
-
 #if defined(Q_OS_MAC)
   // No global setup required for CGEvent-based key posting.
 #elif defined(Q_OS_WIN)
   sendKeys = new CSendKeys();
-#elif defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5 */
+#elif defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5/Qt6 */
 
-  if (qgetenv("XDG_SESSION_TYPE") == QString("wayland")) {
-    qDebug() << "Error: wayland not supported yet\n";
-    exit(1);
+  if (waylandSession()) {
+    // Native Wayland sessions have no X server for XTEST. A virtual keyboard
+    // created through uinput works with every compositor because the events
+    // originate in the kernel.
+    if (initUinput()) {
+      backend = UinputBackend;
+    } else if (initX11()) {
+      // XWayland may still be available as a fallback.
+      backend = X11Backend;
+    }
+  } else if (initX11()) {
+    backend = X11Backend;
   }
 
-  dpy = QX11Info::display();
-
-  int dummy;
-  if (!XTestQueryExtension(dpy, &dummy, &dummy, &dummy, &dummy)) {
-    qDebug() << "Error: No XTEST extension available on screen"
-             << QX11Info::appScreen() << "\n";
-    exit(1);
+  if (backend == NoBackend) {
+    qWarning() << "Warning: no backend available for synthetic key events; "
+                  "MIDI-to-key mapping will be inactive.";
   }
 #endif
 
@@ -124,6 +145,251 @@ X11DoTool::X11DoTool(QWidget *parent)
   symbolmap.insert("Scroll", "ScrollLock");
 #endif
 }
+
+X11DoTool::~X11DoTool()
+{
+#if defined(Q_OS_MAC)
+  // nothing to release
+#elif defined(Q_OS_WIN)
+  delete sendKeys;
+#elif defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5/Qt6 */
+  if (uinputFd >= 0) {
+    ioctl(uinputFd, UI_DEV_DESTROY);
+    close(uinputFd);
+    uinputFd = -1;
+  }
+  if (dpy) {
+    XCloseDisplay(dpy);
+    dpy = NULL;
+  }
+#endif
+}
+
+#if defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5/Qt6 */
+
+bool X11DoTool::waylandSession()
+{
+  const QByteArray sessionType = qgetenv("XDG_SESSION_TYPE");
+  if (!sessionType.isEmpty()) {
+    return sessionType == "wayland";
+  }
+  return !qgetenv("WAYLAND_DISPLAY").isEmpty();
+}
+
+bool X11DoTool::initX11()
+{
+  dpy = XOpenDisplay(NULL);
+  if (!dpy) {
+    qWarning() << "Cannot open X11 display" << XDisplayName(NULL);
+    return false;
+  }
+
+  int dummy;
+  if (!XTestQueryExtension(dpy, &dummy, &dummy, &dummy, &dummy)) {
+    qWarning() << "No XTEST extension available on display"
+               << XDisplayName(NULL);
+    XCloseDisplay(dpy);
+    dpy = NULL;
+    return false;
+  }
+  return true;
+}
+
+bool X11DoTool::initUinput()
+{
+  uinputFd = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
+  if (uinputFd < 0) {
+    qWarning() << "Cannot open /dev/uinput:" << strerror(errno)
+               << "- synthetic input on Wayland needs access to /dev/uinput"
+                  " (usually membership of the 'input' group).";
+    return false;
+  }
+
+  if (ioctl(uinputFd, UI_SET_EVBIT, EV_KEY) < 0) {
+    qWarning() << "uinput: cannot enable EV_KEY:" << strerror(errno);
+    close(uinputFd);
+    uinputFd = -1;
+    return false;
+  }
+
+  // The set of keys the user maps is configurable, so enable them all.
+  for (int code = 0; code <= KEY_MAX; ++code) {
+    ioctl(uinputFd, UI_SET_KEYBIT, code);
+  }
+
+  struct uinput_setup setup;
+  memset(&setup, 0, sizeof(setup));
+  setup.id.bustype = BUS_USB;
+  setup.id.vendor  = 0x1d6b; // Linux Foundation
+  setup.id.product = 0x0001;
+  setup.id.version = 1;
+  qstrncpy(setup.name, "nanonoise virtual keyboard", sizeof(setup.name));
+
+  if (ioctl(uinputFd, UI_DEV_SETUP, &setup) < 0) {
+    qWarning() << "uinput: UI_DEV_SETUP failed:" << strerror(errno);
+    close(uinputFd);
+    uinputFd = -1;
+    return false;
+  }
+
+  if (ioctl(uinputFd, UI_DEV_CREATE) < 0) {
+    qWarning() << "uinput: UI_DEV_CREATE failed:" << strerror(errno);
+    close(uinputFd);
+    uinputFd = -1;
+    return false;
+  }
+
+  return true;
+}
+
+// Translate an X11 keysym (as produced by XStringToKeysym) to the matching
+// Linux evdev key code understood by uinput. Returns -1 when unsupported.
+int X11DoTool::keysymToEvdevCode(int keysym)
+{
+  if (keysym >= XK_a && keysym <= XK_z) return KEY_A + (keysym - XK_a);
+  if (keysym >= XK_A && keysym <= XK_Z) return KEY_A + (keysym - XK_A);
+  if (keysym >= XK_0 && keysym <= XK_9) return KEY_0 + (keysym - XK_0);
+  if (keysym >= XK_F1 && keysym <= XK_F24) return KEY_F1 + (keysym - XK_F1);
+  if (keysym >= XK_KP_0 && keysym <= XK_KP_9) return KEY_KP0 + (keysym - XK_KP_0);
+
+  switch (keysym) {
+    case XK_space:       return KEY_SPACE;
+    case XK_Return:      return KEY_ENTER;
+    case XK_Tab:         return KEY_TAB;
+    case XK_BackSpace:   return KEY_BACKSPACE;
+    case XK_Escape:      return KEY_ESC;
+    case XK_Delete:      return KEY_DELETE;
+    case XK_Home:        return KEY_HOME;
+    case XK_End:         return KEY_END;
+    case XK_Page_Up:     return KEY_PAGEUP;
+    case XK_Page_Down:   return KEY_PAGEDOWN;
+    case XK_Left:        return KEY_LEFT;
+    case XK_Right:       return KEY_RIGHT;
+    case XK_Up:          return KEY_UP;
+    case XK_Down:        return KEY_DOWN;
+    case XK_Alt_L:       return KEY_LEFTALT;
+    case XK_Alt_R:       return KEY_RIGHTALT;
+    case XK_Control_L:   return KEY_LEFTCTRL;
+    case XK_Control_R:   return KEY_RIGHTCTRL;
+    case XK_Shift_L:     return KEY_LEFTSHIFT;
+    case XK_Shift_R:     return KEY_RIGHTSHIFT;
+    case XK_Meta_L:
+    case XK_Super_L:     return KEY_LEFTMETA;
+    case XK_Meta_R:
+    case XK_Super_R:     return KEY_RIGHTMETA;
+    case XK_Caps_Lock:   return KEY_CAPSLOCK;
+    case XK_Scroll_Lock: return KEY_SCROLLLOCK;
+    case XK_Num_Lock:    return KEY_NUMLOCK;
+    case XK_comma:       return KEY_COMMA;
+    case XK_period:      return KEY_DOT;
+    case XK_slash:       return KEY_SLASH;
+    case XK_semicolon:   return KEY_SEMICOLON;
+    case XK_apostrophe:  return KEY_APOSTROPHE;
+    case XK_bracketleft: return KEY_LEFTBRACE;
+    case XK_bracketright:return KEY_RIGHTBRACE;
+    case XK_backslash:   return KEY_BACKSLASH;
+    case XK_grave:       return KEY_GRAVE;
+    case XK_minus:       return KEY_MINUS;
+    case XK_equal:       return KEY_EQUAL;
+    case XK_KP_Enter:    return KEY_KPENTER;
+    case XK_KP_Divide:   return KEY_KPSLASH;
+    case XK_KP_Multiply: return KEY_KPASTERISK;
+    case XK_KP_Subtract: return KEY_KPMINUS;
+    case XK_KP_Add:      return KEY_KPPLUS;
+    case XK_KP_Equal:    return KEY_KPEQUAL;
+    case XK_KP_Decimal:  return KEY_KPDOT;
+    default: break;
+  }
+  return -1;
+}
+
+void X11DoTool::sendKeyX11(const QStringList &tokens, bool onoff)
+{
+  if (!dpy) return;
+
+  QList<int> keys;
+  for (int i = 0; i < tokens.size(); ++i) {
+    QString tok = tokens.at(i);
+    if (symbolmap.contains(tok)) {
+      tok = symbolmap.value(tok);
+    }
+
+    const int keysym = XStringToKeysym(tok.toLocal8Bit().constData());
+    if (keysym == NoSymbol) {
+      qDebug() << "(symbol) No such key name '" << tok << "'. Ignoring it.";
+      continue;
+    }
+
+    const int code = XKeysymToKeycode(dpy, keysym);
+    if (code == 0) {
+      qDebug() << "No such key '" << tok << "'. Ignoring it.";
+      continue;
+    }
+    keys.append(code);
+  }
+
+  if (onoff) {
+    for (int i = 0; i < keys.size(); ++i) {
+      XTestFakeKeyEvent(dpy, keys.at(i), True, CurrentTime);
+    }
+  } else {
+    for (int i = keys.size() - 1; i >= 0; --i) {
+      XTestFakeKeyEvent(dpy, keys.at(i), False, CurrentTime);
+    }
+  }
+  XFlush(dpy);
+}
+
+void X11DoTool::sendKeyUinput(const QStringList &tokens, bool onoff)
+{
+  if (uinputFd < 0) return;
+
+  QList<int> keys;
+  for (int i = 0; i < tokens.size(); ++i) {
+    QString tok = tokens.at(i);
+    if (symbolmap.contains(tok)) {
+      tok = symbolmap.value(tok);
+    }
+
+    const int keysym = XStringToKeysym(tok.toLocal8Bit().constData());
+    if (keysym == NoSymbol) {
+      qDebug() << "(symbol) No such key name '" << tok << "'. Ignoring it.";
+      continue;
+    }
+
+    const int code = keysymToEvdevCode(keysym);
+    if (code < 0) {
+      qDebug() << "No evdev key code for '" << tok << "'. Ignoring it.";
+      continue;
+    }
+    keys.append(code);
+  }
+
+  struct input_event ev;
+  const auto emitEvent = [this, &ev](int type, int code, int value) {
+    memset(&ev, 0, sizeof(ev));
+    gettimeofday(&ev.time, NULL);
+    ev.type = type;
+    ev.code = code;
+    ev.value = value;
+    if (write(uinputFd, &ev, sizeof(ev)) != (ssize_t)sizeof(ev)) {
+      qWarning() << "uinput write failed:" << strerror(errno);
+    }
+  };
+
+  if (onoff) {
+    for (int i = 0; i < keys.size(); ++i) {
+      emitEvent(EV_KEY, keys.at(i), 1); // press
+    }
+  } else {
+    for (int i = keys.size() - 1; i >= 0; --i) {
+      emitEvent(EV_KEY, keys.at(i), 0); // release
+    }
+  }
+  emitEvent(EV_SYN, SYN_REPORT, 0);
+}
+
+#endif // Qt4/Qt5/Qt6 X11
 
 #if defined(Q_OS_MAC)
 static bool isMacModifier(const QString &k, CGEventFlags &flag, CGKeyCode &code)
@@ -387,6 +653,9 @@ void X11DoTool::sendKey(QString sequence, bool onoff) {
 #else
   QStringList l = sequence.split("+", QString::SkipEmptyParts);
 #endif
+  for (int i = 0; i < l.size(); ++i) {
+    l[i] = l[i].trimmed();
+  }
 
 #if defined(Q_OS_MAC)
   QList<CGKeyCode> keys;
@@ -468,56 +737,17 @@ void X11DoTool::sendKey(QString sequence, bool onoff) {
     }
   }
 
-#elif defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5 */
-  int *keys = NULL;
-  int nkeys = 0;
-  int keys_len = 10;
-
-  keys = (int*)malloc(keys_len * sizeof(int));
-  int keysym;
-
-  for (int i = 0; i < l.size(); ++i) {
-    QString tok = l.at(i);
-
-    // Check if tok is an alias to another key
-    if (symbolmap.contains(tok)) {
-      tok = symbolmap.value(tok);
-    }
-
-    keysym = XStringToKeysym(tok.toLocal8Bit().data());
-    if (keysym == NoSymbol) {
-      qDebug() << "(symbol) No such key name '" << tok << "'. Ignoring it.";
-      continue;
-    }
-
-    keys[nkeys] = XKeysymToKeycode(dpy, keysym);
-
-    if (keys[nkeys] == 0) {
-      qDebug() << "No such key '" << tok << "'. Ignoring it.";
-      continue;
-    }
-
-    nkeys++;
-    if (nkeys == keys_len) {
-      keys_len *= 2;
-      keys = (int *)realloc(keys, keys_len);
-    }
+#elif defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5/Qt6 */
+  switch (backend) {
+    case X11Backend:
+      sendKeyX11(l, onoff);
+      break;
+    case UinputBackend:
+      sendKeyUinput(l, onoff);
+      break;
+    case NoBackend:
+      break;
   }
-
-  if (onoff) {
-    for (int i = 0; i < nkeys; i++) {
-      XTestFakeKeyEvent(dpy, keys[i], True, CurrentTime);
-    }
-  }
-
-  if (!onoff) {
-    for (int i = nkeys - 1; i >= 0; i--) {
-      XTestFakeKeyEvent(dpy, keys[i], False, CurrentTime);
-    }
-  }
-
-  free(keys);
-  XFlush(dpy);
 #else
   Q_UNUSED(onoff);
   qDebug() << "sendKey not implemented for this platform:" << sequence;

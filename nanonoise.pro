@@ -19,7 +19,6 @@ mac {
 }
 
 unix:!mac {
-    QT += x11extras
     UI_DIR = .ui
     MOC_DIR = .moc
     OBJECTS_DIR = .obj
