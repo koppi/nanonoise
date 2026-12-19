@@ -141,34 +141,35 @@ jobs:
             mingw-w64-ucrt-x86_64-make
 
       - name: Build with qmake
-        shell: cmd
+        shell: msys2 {0}
         run: |
-          cd "%GITHUB_WORKSPACE%"
-          set PATH=C:\msys64\ucrt64\bin;%PATH%
-          where qmake-qt5.exe
-          qmake-qt5 -query
-          qmake-qt5 nanonoise.pro
+          cd "$GITHUB_WORKSPACE"
+          export PATH="/ucrt64/bin:$PATH"
+          qmake_bin="$(command -v qmake-qt5 || command -v qmake)"
+          echo "qmake: $qmake_bin"
+          "$qmake_bin" nanonoise.pro
 
       - name: Build with make
-        shell: cmd
+        shell: msys2 {0}
         run: |
-          cd "%GITHUB_WORKSPACE%"
-          set PATH=C:\msys64\ucrt64\bin;%PATH%
-          make
+          cd "$GITHUB_WORKSPACE"
+          export PATH="/ucrt64/bin:$PATH"
+          make_bin="$(command -v make)"
+          echo "make: $make_bin"
+          "$make_bin"
 
       - name: Collect executable and Qt runtime
-        shell: cmd
+        shell: msys2 {0}
         run: |
-          cd "%GITHUB_WORKSPACE%"
-          set PATH=C:\msys64\ucrt64\bin;%PATH%
-          mkdir dist 2>nul || true
-          set exe=
-          for /f "delims=" %%a in ('dir /s /b nanonoise.exe') do (
-            echo "%%a" | findstr /i /c:"\\dist\\" >nul || set "exe=%%a"
-          )
-          if "%exe%"=="" exit 1
-          copy "%exe%" dist\nanonoise.exe
-          windeployqt --release --compiler-runtime --no-translations --no-opengl-sw --dir dist dist\nanonoise.exe
+          cd "$GITHUB_WORKSPACE"
+          export PATH="/ucrt64/bin:$PATH"
+          set -e
+          mkdir -p dist
+          exe="$(find . -type f -name 'nanonoise.exe' -not -path './dist/*' | head -n 1)"
+          test -n "$exe"
+          cp "$exe" dist/nanonoise.exe
+          windeployqt --release --compiler-runtime --no-translations \
+            --no-opengl-sw --dir dist dist/nanonoise.exe
 
       - name: Write NSIS script
         shell: pwsh
