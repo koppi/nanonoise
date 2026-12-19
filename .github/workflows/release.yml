@@ -138,6 +138,7 @@ jobs:
             mingw-w64-ucrt-x86_64-toolchain
             mingw-w64-ucrt-x86_64-qt5
             mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-qttools
 
       - name: Build with qmake
         shell: pwsh
