@@ -134,19 +134,24 @@ jobs:
       - name: Install Qt via chocolatey
         shell: pwsh
         run: |
-          choco install qtbase mingw --yes --no-progress 2>&1 | Out-String
+          choco install qt --yes --no-progress 2>&1 | Out-String
 
       - name: Build with qmake
-        shell: pwsh
+        shell: cmd
         run: |
-          $env:PATH = "C:\ProgramData\chocolatey\bin;" + $env:PATH
-          cd $env:GITHUB_WORKSPACE
-          Get-Command qmake -ErrorAction SilentlyContinue
-          Get-Command qmake-qt5 -ErrorAction SilentlyContinue
-          & qmake nanonoise.pro 2>&1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & make 2>&1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cd "%GITHUB_WORKSPACE%"
+          for /d %%d in ("C:\Qt\*") do set "QTDIR=%%d"
+          for %%q in ("%QTDIR%\*\bin\qmake.exe") do set "QMAKE=%%q"
+          echo Using QMAKE: %QMAKE%
+          "%QMAKE%" -query
+          "%QMAKE%" nanonoise.pro
+
+      - name: Build with nmake
+        shell: cmd
+        run: |
+          cd "%GITHUB_WORKSPACE%"
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          nmake
 
       - name: Collect executable and Qt runtime
         shell: bash
