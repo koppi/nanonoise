@@ -136,9 +136,9 @@ jobs:
           msystem: UCRT64
           install: >-
             mingw-w64-ucrt-x86_64-toolchain
-            mingw-w64-ucrt-x86_64-qt5
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-tools
             mingw-w64-ucrt-x86_64-make
-            mingw-w64-ucrt-x86_64-qttools
 
       - name: Build with qmake
         shell: pwsh
@@ -146,9 +146,7 @@ jobs:
           $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
           cd $env:GITHUB_WORKSPACE
           Get-ChildItem C:\msys64\ucrt64\bin\qmake*.exe -Name
-          & "C:\msys64\ucrt64\bin\qmake-qt5.exe" -query 2>&1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "C:\msys64\ucrt64\bin\qmake-qt5.exe" nanonoise.pro 2>&1
+          & "C:\msys64\ucrt64\bin\qmake6.exe" nanonoise.pro 2>&1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build with make
@@ -156,7 +154,7 @@ jobs:
         run: |
           $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
           cd $env:GITHUB_WORKSPACE
-          & "C:\msys64\ucrt64\bin\make.exe"
+          & "C:\msys64\ucrt64\bin\make.exe" 2>&1
 
       - name: Collect executable and Qt runtime
         shell: pwsh
@@ -167,7 +165,7 @@ jobs:
           $exe = Get-ChildItem -Path . -Filter nanonoise.exe -Recurse | Where-Object { $_.DirectoryName -notlike "*\dist*" } | Select-Object -First 1
           if (-not $exe) { throw "nanonoise.exe not found" }
           Copy-Item $exe.FullName dist\nanonoise.exe
-          & "C:\msys64\ucrt64\bin\windeployqt.exe" --release --compiler-runtime --no-translations --no-opengl-sw --dir dist dist\nanonoise.exe
+          & "C:\msys64\ucrt64\bin\windeployqt6.exe" --release --compiler-runtime --no-translations --no-opengl-sw --dir dist dist\nanonoise.exe 2>&1
 
       - name: Write NSIS script
         shell: pwsh
