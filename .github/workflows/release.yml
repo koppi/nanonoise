@@ -133,16 +133,20 @@ jobs:
 
       - name: Install Qt via chocolatey
         shell: pwsh
-        run: choco install qt5 mingw --yes --no-progress 2>&1 | Out-String
+        run: |
+          choco install qtbase mingw --yes --no-progress 2>&1 | Out-String
 
       - name: Build with qmake
-        shell: bash
+        shell: pwsh
         run: |
-          cd "$GITHUB_WORKSPACE"
-          which qmake qmake-qt5 2>&1 || true
-          where qmake qmake-qt5 2>&1 || true
-          qmake nanonoise.pro
-          make
+          $env:PATH = "C:\ProgramData\chocolatey\bin;" + $env:PATH
+          cd $env:GITHUB_WORKSPACE
+          Get-Command qmake -ErrorAction SilentlyContinue
+          Get-Command qmake-qt5 -ErrorAction SilentlyContinue
+          & qmake nanonoise.pro 2>&1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & make 2>&1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Collect executable and Qt runtime
         shell: bash
