@@ -131,20 +131,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          install: >-
-            mingw-w64-ucrt-x86_64-toolchain
-            mingw-w64-ucrt-x86_64-qt5
-            mingw-w64-ucrt-x86_64-make
-            mingw-w64-ucrt-x86_64-qttools
+      - name: Install MSYS2 UCRT64
+        shell: pwsh
+        run: |
+          & choco install msys2 -y --no-progress 2>&1 | Out-String
+          $env:PATH = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;" + $env:PATH
+          & "C:\msys64\usr\bin\bash.exe" -lc "pacman -Sy --noconfirm mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-qt5 mingw-w64-ucrt-x86_64-make mingw-w64-ucrt-x86_64-qttools" 2>&1 | Out-String
 
       - name: Build with qmake
         shell: bash
         run: |
           cd "$GITHUB_WORKSPACE"
-          export PATH="/c/msys64/ucrt64/bin:$PATH"
+          export PATH="/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH"
           unset QTDIR QT_PLUGIN_PATH QML2_IMPORT_PATH
           qmake nanonoise.pro
 
@@ -152,14 +150,14 @@ jobs:
         shell: bash
         run: |
           cd "$GITHUB_WORKSPACE"
-          export PATH="/c/msys64/ucrt64/bin:$PATH"
+          export PATH="/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH"
           make
 
       - name: Collect executable and Qt runtime
         shell: bash
         run: |
           cd "$GITHUB_WORKSPACE"
-          export PATH="/c/msys64/ucrt64/bin:$PATH"
+          export PATH="/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH"
           set -e
           mkdir -p dist
           exe="$(find . -type f -name 'nanonoise.exe' -not -path './dist/*' | head -n 1)"
