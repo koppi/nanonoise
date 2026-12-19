@@ -131,12 +131,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Qt via chocolatey
+        shell: pwsh
+        run: choco install qt5 mingw --yes --no-progress 2>&1 | Out-String
+
       - name: Build with qmake
         shell: bash
         run: |
           cd "$GITHUB_WORKSPACE"
-          which qmake qmake-qt5 qmake6 2>&1 || true
-          where qmake qmake-qt5 qmake6 2>&1 || true
+          which qmake qmake-qt5 2>&1 || true
+          where qmake qmake-qt5 2>&1 || true
           qmake nanonoise.pro
           make
 
