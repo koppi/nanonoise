@@ -146,8 +146,8 @@ jobs:
           cd "%GITHUB_WORKSPACE%"
           set PATH=C:\msys64\ucrt64\bin;%PATH%
           where qmake-qt5.exe
-          where qmake.exe
-          qmake nanonoise.pro
+          qmake-qt5 -query
+          qmake-qt5 nanonoise.pro
 
       - name: Build with make
         shell: cmd
