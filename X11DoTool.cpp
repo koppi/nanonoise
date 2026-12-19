@@ -113,45 +113,15 @@ X11DoTool::X11DoTool(QWidget *parent)
   symbolmap.insert("meta", "Meta_L");
   symbolmap.insert("super", "Super_L");
 #elif defined(Q_OS_WIN)
-  symbolmap.insert("Apps", "{APPS}");
-
-  symbolmap.insert("Alt", "%");
-  symbolmap.insert("RAlt", "%");
-  symbolmap.insert("Ctrl", "^");
-  symbolmap.insert("Shift", "+");
-  symbolmap.insert("RShift", "+");
-  symbolmap.insert("Space", " ");
-  symbolmap.insert("NumpadEqual", "=");
-  symbolmap.insert("Numpad0", "{Numpad0}");
-  symbolmap.insert("Numpad1", "{Numpad1}");
-  symbolmap.insert("Numpad2", "{Numpad2}");
-  symbolmap.insert("Numpad3", "{Numpad3}");
-  symbolmap.insert("Numpad4", "{Numpad4}");
-  symbolmap.insert("Numpad5", "{Numpad5}");
-  symbolmap.insert("Numpad6", "{Numpad6}");
-  symbolmap.insert("Numpad7", "{Numpad7}");
-  symbolmap.insert("Numpad8", "{Numpad8}");
-  symbolmap.insert("Numpad9", "{Numpad9}");
-  symbolmap.insert("NumpadDivide", "/");
-  symbolmap.insert("NumpadEnter", "~");
-
-  symbolmap.insert("NumpadMinus", "-");
-  symbolmap.insert("NumpadMultiply", "*");
-  symbolmap.insert("NumpadPlus", "{PLUS}");
-  symbolmap.insert("Comma", ",");
-  symbolmap.insert("Capital", "{CAPSLOCK}");
-  symbolmap.insert("Minus", "{SUBTRACT}");
-  symbolmap.insert("Plus", "{PLUS}");
-
-  symbolmap.insert("Backslash", "\\");
-//TODO  symbolmap.insert("Grave", "grave");
-
-//TODO  symbolmap.insert("Scroll", "Scroll_Lock");
-
-  // TODO add more mappings here and test the rest
-  symbolmap.insert("control", "^");
-  symbolmap.insert("meta", "%");
-  symbolmap.insert("super", "%");
+  // The Windows helper below understands the Renoise/X11-style key names
+  // directly, so only aliases need to be mapped here.
+  symbolmap.insert("RAlt", "Alt");
+  symbolmap.insert("RShift", "Shift");
+  symbolmap.insert("control", "Ctrl");
+  symbolmap.insert("meta", "Win");
+  symbolmap.insert("super", "Win");
+  symbolmap.insert("Capital", "CapsLock");
+  symbolmap.insert("Scroll", "ScrollLock");
 #endif
 }
 
@@ -295,14 +265,128 @@ CGKeyCode X11DoTool::macKeyCodeForKey(const QString &keyIn)
 }
 #endif
 
+#if defined(Q_OS_WIN)
+namespace {
+enum WinMod { ModShift = 1, ModControl = 2, ModAlt = 4 };
+
+struct WinKey {
+  WORD vk;
+  WORD mods;
+};
+
+// Ask the active Windows keyboard layout for a character's virtual key and
+// the modifiers needed to type it (e.g. '+' is Shift+VK_OEM_PLUS).
+static WinKey winKeyFromChar(char c)
+{
+  WinKey key = { 0, 0 };
+  SHORT scan = VkKeyScanA(c);
+  if (scan == -1) return key;
+  key.vk = LOBYTE(scan);
+  WORD shiftState = HIBYTE(scan);
+  if (shiftState & 1) key.mods |= ModShift;
+  if (shiftState & 2) key.mods |= ModControl;
+  if (shiftState & 4) key.mods |= ModAlt;
+  return key;
+}
+
+// Translate a Renoise/X11-style key name into a Windows virtual key.
+static WinKey winVirtualKey(const QString &name)
+{
+  const QString k = name.trimmed().toLower();
+
+  static const struct { const char *name; WORD vk; } named[] = {
+    { "backspace", VK_BACK }, { "bksp", VK_BACK }, { "bs", VK_BACK },
+    { "tab", VK_TAB }, { "enter", VK_RETURN }, { "return", VK_RETURN },
+    { "esc", VK_ESCAPE }, { "escape", VK_ESCAPE }, { "space", VK_SPACE },
+    { "insert", VK_INSERT }, { "ins", VK_INSERT },
+    { "delete", VK_DELETE }, { "del", VK_DELETE },
+    { "home", VK_HOME }, { "end", VK_END },
+    { "pgup", VK_PRIOR }, { "prior", VK_PRIOR }, { "pageup", VK_PRIOR },
+    { "pgdn", VK_NEXT }, { "next", VK_NEXT }, { "pagedown", VK_NEXT },
+    { "up", VK_UP }, { "down", VK_DOWN }, { "left", VK_LEFT }, { "right", VK_RIGHT },
+    { "capslock", VK_CAPITAL }, { "numlock", VK_NUMLOCK },
+    { "scroll", VK_SCROLL }, { "scrolllock", VK_SCROLL },
+    { "print", VK_PRINT }, { "prtsc", VK_PRINT }, { "snapshot", VK_SNAPSHOT },
+    { "pause", VK_PAUSE }, { "break", VK_CANCEL }, { "apps", VK_APPS },
+    { "shift", VK_SHIFT }, { "lshift", VK_LSHIFT }, { "rshift", VK_RSHIFT },
+    { "ctrl", VK_CONTROL }, { "control", VK_CONTROL },
+    { "lctrl", VK_LCONTROL }, { "lcontrol", VK_LCONTROL },
+    { "rctrl", VK_RCONTROL }, { "rcontrol", VK_RCONTROL },
+    { "alt", VK_MENU }, { "lalt", VK_LMENU }, { "ralt", VK_RMENU },
+    { "win", VK_LWIN }, { "lwin", VK_LWIN }, { "rwin", VK_RWIN },
+    { "numpad0", VK_NUMPAD0 }, { "numpad1", VK_NUMPAD1 },
+    { "numpad2", VK_NUMPAD2 }, { "numpad3", VK_NUMPAD3 },
+    { "numpad4", VK_NUMPAD4 }, { "numpad5", VK_NUMPAD5 },
+    { "numpad6", VK_NUMPAD6 }, { "numpad7", VK_NUMPAD7 },
+    { "numpad8", VK_NUMPAD8 }, { "numpad9", VK_NUMPAD9 },
+    { "numpadadd", VK_ADD }, { "numpadplus", VK_ADD },
+    { "numpadsubtract", VK_SUBTRACT }, { "numpadminus", VK_SUBTRACT },
+    { "numpadmul", VK_MULTIPLY }, { "numpadmultiply", VK_MULTIPLY },
+    { "numpaddivide", VK_DIVIDE }, { "numpaddecimal", VK_DECIMAL },
+    { "numpadenter", VK_RETURN }, { "numpadequal", VK_ADD }
+  };
+  for (size_t i = 0; i < sizeof(named) / sizeof(named[0]); ++i) {
+    if (k == QLatin1String(named[i].name)) {
+      WinKey key = { named[i].vk, 0 };
+      return key;
+    }
+  }
+
+  if (k.length() > 1 && k.at(0) == QLatin1Char('f')) {
+    bool ok = false;
+    int n = k.mid(1).toInt(&ok);
+    if (ok && n >= 1 && n <= 24) {
+      WinKey key = { (WORD)(VK_F1 + n - 1), 0 };
+      return key;
+    }
+  }
+
+  if (k == QLatin1String("plus")) return winKeyFromChar('+');
+  if (k == QLatin1String("minus")) return winKeyFromChar('-');
+  if (k == QLatin1String("comma")) return winKeyFromChar(',');
+  if (k == QLatin1String("period")) return winKeyFromChar('.');
+  if (k == QLatin1String("slash")) return winKeyFromChar('/');
+  if (k == QLatin1String("backslash")) return winKeyFromChar('\\');
+  if (k == QLatin1String("grave")) return winKeyFromChar('`');
+  if (k == QLatin1String("equal")) return winKeyFromChar('=');
+  if (k == QLatin1String("bracketleft")) return winKeyFromChar('[');
+  if (k == QLatin1String("bracketright")) return winKeyFromChar(']');
+  if (k == QLatin1String("semicolon")) return winKeyFromChar(';');
+  if (k == QLatin1String("quote") || k == QLatin1String("apostrophe"))
+    return winKeyFromChar('\'');
+  if (k.length() == 1) return winKeyFromChar(k.at(0).toLatin1());
+
+  WinKey none = { 0, 0 };
+  return none;
+}
+
+static void sendWinModifiers(CSendKeys *sendKeys, WORD mods, bool down)
+{
+  const BYTE vk[] = { VK_SHIFT, VK_CONTROL, VK_MENU };
+  const WORD flag[] = { ModShift, ModControl, ModAlt };
+  for (int i = 0; i < 3; ++i) {
+    int idx = down ? i : 2 - i;
+    if (mods & flag[idx]) {
+      if (down) sendKeys->SendVirtualKeyDown(vk[idx]);
+      else sendKeys->SendVirtualKeyUp(vk[idx]);
+    }
+  }
+}
+} // namespace
+#endif
+
 void X11DoTool::sendKey(QString sequence, bool onoff) {
 
   if (sequence.size() == 0) {
     return;
   }
 
-  // Qt5/Qt6-compatible split
+  // Qt5/Qt6-compatible split (Qt::SkipEmptyParts needs Qt >= 5.14)
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
   QStringList l = sequence.split("+", Qt::SkipEmptyParts);
+#else
+  QStringList l = sequence.split("+", QString::SkipEmptyParts);
+#endif
 
 #if defined(Q_OS_MAC)
   QList<CGKeyCode> keys;
@@ -354,16 +438,34 @@ void X11DoTool::sendKey(QString sequence, bool onoff) {
   CFRelease(source);
 
 #elif defined(Q_OS_WIN)
-  // Keep existing Windows behavior (best-effort; not the focus of this task).
-  QString winSeq;
+  // Send real key down / key up events so that MIDI controller buttons
+  // behave the same way as on the X11 and macOS platforms.
+  QList<WinKey> keys;
   for (int i = 0; i < l.size(); ++i) {
-    QString tok = l.at(i);
+    QString tok = l.at(i).trimmed();
+    if (tok.isEmpty()) continue;
     if (symbolmap.contains(tok)) tok = symbolmap.value(tok);
-    winSeq += tok;
+
+    WinKey key = winVirtualKey(tok);
+    if (key.vk == 0) {
+      qDebug() << "No such key '" << tok << "'. Ignoring it.";
+      continue;
+    }
+    keys.append(key);
   }
-  if (sendKeys) {
-    QByteArray ba = winSeq.toLocal8Bit();
-    sendKeys->SendKeys(ba.data(), false);
+
+  if (keys.isEmpty() || sendKeys == NULL) return;
+
+  if (onoff) {
+    for (int i = 0; i < keys.size(); ++i) {
+      sendWinModifiers(sendKeys, keys[i].mods, true);
+      sendKeys->SendVirtualKeyDown(keys[i].vk);
+    }
+  } else {
+    for (int i = keys.size() - 1; i >= 0; --i) {
+      sendKeys->SendVirtualKeyUp(keys[i].vk);
+      sendWinModifiers(sendKeys, keys[i].mods, false);
+    }
   }
 
 #elif defined(Q_WS_X11) /* Qt4 */ || defined(Q_OS_LINUX) /* Qt5 */

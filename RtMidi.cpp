@@ -1689,6 +1689,23 @@ void RtMidiOut :: sendMessage( std::vector<unsigned char> *message )
 #include <windows.h>
 #include <mmsystem.h>
 
+// Device names come back as TCHAR strings.  Qt/MSYS2 builds define UNICODE,
+// in which case they are UTF-16 and must be converted before being stored in
+// the std::string returned by getPortName().
+static std::string winDeviceNameToString( const TCHAR *name )
+{
+  if ( name == NULL ) return std::string();
+#ifdef UNICODE
+  int length = WideCharToMultiByte( CP_UTF8, 0, name, -1, NULL, 0, NULL, NULL );
+  if ( length <= 0 ) return std::string();
+  std::vector< char > buffer( length );
+  WideCharToMultiByte( CP_UTF8, 0, name, -1, &buffer[0], length, NULL, NULL );
+  return std::string( &buffer[0] );
+#else
+  return std::string( name );
+#endif
+}
+
 // A structure to hold variables related to the CoreMIDI API
 // implementation.
 struct WinMidiData {
@@ -1706,16 +1723,18 @@ struct WinMidiData {
 //  Class Definitions: RtMidiIn
 //*********************************************************************//
 
-static void CALLBACK midiInputCallback( HMIDIOUT hmin,
+static void CALLBACK midiInputCallback( HMIDIIN hmin,
                                         UINT inputStatus, 
-                                        DWORD instancePtr,
-                                        DWORD midiMessage,
+                                        DWORD_PTR instancePtr,
+                                        DWORD_PTR midiMessage,
                                         DWORD timestamp )
 {
+  (void) hmin; // unused
   if ( inputStatus != MIM_DATA && inputStatus != MIM_LONGDATA ) return;
 
-  //RtMidiIn::RtMidiInData *data = static_cast<RtMidiIn::RtMidiInData *> (instancePtr);
-  RtMidiIn::RtMidiInData *data = (RtMidiIn::RtMidiInData *)instancePtr;
+  // The callback instance and message parameters are pointer-sized on
+  // Windows, so DWORD_PTR (not DWORD) is required on 64-bit systems.
+  RtMidiIn::RtMidiInData *data = reinterpret_cast<RtMidiIn::RtMidiInData *> (instancePtr);
   WinMidiData *apiData = static_cast<WinMidiData *> (data->apiData);
 
   // Calculate time stamp.
@@ -1756,7 +1775,7 @@ static void CALLBACK midiInputCallback( HMIDIOUT hmin,
   }
   else if ( !(data->ignoreFlags & 0x01) ) {
     // Sysex message and we're not ignoring it
-    MIDIHDR *sysex = ( MIDIHDR *) midiMessage;
+    MIDIHDR *sysex = reinterpret_cast<MIDIHDR *> (midiMessage);
     for ( int i=0; i<(int)sysex->dwBytesRecorded; i++ )
       apiData->message.bytes.push_back( sysex->lpData[i] );
 
@@ -1830,8 +1849,8 @@ void RtMidiIn :: openPort( unsigned int portNumber )
   WinMidiData *data = static_cast<WinMidiData *> (apiData_);
   MMRESULT result = midiInOpen( &data->inHandle,
                                 portNumber,
-                                (DWORD)&midiInputCallback,
-                                (DWORD)&inputData_,
+                                (DWORD_PTR)&midiInputCallback,
+                                (DWORD_PTR)&inputData_,
                                 CALLBACK_FUNCTION );
   if ( result != MMSYSERR_NOERROR ) {
     errorString_ = "RtMidiIn::openPort: error creating Windows MM MIDI input port.";
@@ -1925,15 +1944,7 @@ std::string RtMidiIn :: getPortName( unsigned int portNumber )
   MIDIINCAPS deviceCaps;
   midiInGetDevCaps( portNumber, &deviceCaps, sizeof(MIDIINCAPS));
 
-  // For some reason, we need to copy character by character with
-  // UNICODE (thanks to Eduardo Coutinho!).
-  //std::string stringName = std::string( deviceCaps.szPname );
-  char nameString[MAXPNAMELEN];
-  for( int i=0; i<MAXPNAMELEN; i++ )
-    nameString[i] = (char)( deviceCaps.szPname[i] );
-
-  std::string stringName( nameString );
-  return stringName;
+  return winDeviceNameToString( deviceCaps.szPname );
 }
 
 //*********************************************************************//
@@ -1959,15 +1970,7 @@ std::string RtMidiOut :: getPortName( unsigned int portNumber )
   MIDIOUTCAPS deviceCaps;
   midiOutGetDevCaps( portNumber, &deviceCaps, sizeof(MIDIOUTCAPS));
 
-  // For some reason, we need to copy character by character with
-  // UNICODE (thanks to Eduardo Coutinho!).
-  //std::string stringName = std::string( deviceCaps.szPname );
-  char nameString[MAXPNAMELEN];
-  for( int i=0; i<MAXPNAMELEN; i++ )
-    nameString[i] = (char)( deviceCaps.szPname[i] );
-
-  std::string stringName( nameString );
-  return stringName;
+  return winDeviceNameToString( deviceCaps.szPname );
 }
 
 void RtMidiOut :: initialize( void )
@@ -2009,8 +2012,8 @@ void RtMidiOut :: openPort( unsigned int portNumber )
   WinMidiData *data = static_cast<WinMidiData *> (apiData_);
   MMRESULT result = midiOutOpen( &data->outHandle,
                                  portNumber,
-                                 (DWORD)NULL,
-                                 (DWORD)NULL,
+                                 (DWORD_PTR)NULL,
+                                 (DWORD_PTR)NULL,
                                  CALLBACK_NULL );
   if ( result != MMSYSERR_NOERROR ) {
     errorString_ = "RtMidiOut::openPort: error creating Windows MM MIDI output port.";

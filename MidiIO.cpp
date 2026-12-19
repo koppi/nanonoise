@@ -115,7 +115,7 @@ QStringList MidiIO::getInputPorts()
   if (midiin != NULL) {
     for ( unsigned int i=0; i<midiin->getPortCount(); ++i ) {
       try {
-	ports.append(QString(midiin->getPortName(i).c_str()));
+	ports.append(QString::fromUtf8(midiin->getPortName(i).c_str()));
       }
       catch ( RtError &error ) {
 	error.printMessage();
@@ -134,7 +134,7 @@ QStringList MidiIO::getOutputPorts()
   if (midiout != NULL) {
     for ( unsigned int i=0; i<midiout->getPortCount(); ++i ) {
       try {
-	ports.append(QString(midiout->getPortName(i).c_str()));
+	ports.append(QString::fromUtf8(midiout->getPortName(i).c_str()));
       }
       catch ( RtError &error ) {
 	error.printMessage();
@@ -151,7 +151,7 @@ void midiRecivedCallback( double, std::vector< unsigned char > *message, void *u
   QString m;
   std::vector< unsigned char >::const_iterator i;
   for(i=message->begin(); i!=message->end(); ++i){
-    m.append(*i);
+    m.append(QChar::fromLatin1(static_cast<char>(*i)));
   }
 
   ((MidiIO *) userData)->sendMidiRecived(new MidiEvent(m));

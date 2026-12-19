@@ -5,8 +5,9 @@ INCLUDEPATH += .
 QT += xml widgets
 #CONFIG += debug
 
-win32:QMAKE_DEL_FILE = del /q
-win32:QMAKE_DEL_DIR = rmdir /s /q
+# Do not override the delete commands on Windows: qmake's win32-g++ mkspec
+# (used by MSYS2/MinGW) already provides POSIX commands (rm -f / rmdir),
+# while nmake builds get the correct del/rmdir defaults from their mkspec.
 
 unix:QMAKE_DEL_FILE = /bin/rm -rf
 unix:QMAKE_DEL_DIR = /bin/rm -rf

@@ -25,7 +25,7 @@ private:
 
   struct key_desc_t
   {
-    char* keyName;
+    const char* keyName;
     BYTE VKey;
     bool normalkey; // a normal character or a VKEY ?
   };
@@ -69,6 +69,10 @@ private:
 public:
 
   bool SendKeys(char* KeysString, bool Wait = false);
+  // Low-level helpers used when a key must be held down and released later
+  // (for MIDI note on/off style keystrokes).
+  void SendVirtualKeyDown(BYTE VKey) { SendKeyDown(VKey, 1, false); }
+  void SendVirtualKeyUp(BYTE VKey) { SendKeyUp(VKey); }
   //static bool AppActivate(HWND wnd);
   //static bool AppActivate(char* WindowTitle, char* WindowClass = 0);
   void SetDelay(const DWORD delay) { m_nDelayAlways = delay; }

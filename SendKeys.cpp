@@ -4,6 +4,11 @@
 
 #include "SendKeys.h"
 
+// The SendKeys parser works exclusively on narrow (char) strings.  Use the
+// narrow CRT helpers here instead of the _tcs* macros, which map to wide
+// functions when UNICODE is defined by the MinGW/MSYS2 mkspec.
+#include <stdlib.h>
+#include <string.h>
 #include <tchar.h>
 
 const WORD CSendKeys::VKKEYSCANSHIFTON = 0x01;
@@ -254,7 +259,7 @@ WORD CSendKeys::StringToVKey(char* KeyString, int &idx)
   do
   {
     Collided = (Bottom == Middle) || (Top == Middle);
-    int cmp = _tcsnicmp(KeyNames[Middle].keyName, KeyString, _tcslen(KeyString));
+    int cmp = _strnicmp(KeyNames[Middle].keyName, KeyString, strlen(KeyString));
     if (cmp == 0)
     {
       Found = true;
@@ -307,7 +312,7 @@ bool CSendKeys::SendKeys(char* KeysString, bool Wait)
 
   m_bWinDown = m_bShiftDown = m_bControlDown = m_bAltDown = m_bUsingParens = false;
 
-  while (ch = *pKey)
+  while ((ch = *pKey))
   {
     switch (ch)
     {
@@ -379,36 +384,36 @@ bool CSendKeys::SendKeys(char* KeysString, bool Wait)
         MKey = INVALIDKEY;
 
         // sending arbitrary vkeys?
-        if (_strnicmp(KeyString, _T("VKEY"), 4) == 0)
+        if (_strnicmp(KeyString, "VKEY", 4) == 0)
         {
           p = KeyString + 4;
-          MKey = _ttoi(p);
+          MKey = atoi(p);
         }
-        else if (_tcsnicmp(KeyString, _T("BEEP"), 4) == 0)
+        else if (_strnicmp(KeyString, "BEEP", 4) == 0)
         {
           p = KeyString + 4 + 1;
           char* p1 = p;
           DWORD frequency, delay;
 
-          if ((p1 = _tcsstr(p, _T(" "))) != NULL)
+          if ((p1 = strstr(p, " ")) != NULL)
           {
             *p1++ = '\0';
-            frequency = _ttoi(p);
-            delay = _ttoi(p1);
+            frequency = atoi(p);
+            delay = atoi(p1);
             ::Beep(frequency, delay);
           }
         }
         // want to send/set delay?
-        else if (_tcsnicmp(KeyString, _T("DELAY"), 5) == 0)
+        else if (_strnicmp(KeyString, "DELAY", 5) == 0)
         {
           // Advance to parameters
           p = KeyString + 5;
           // set "sleep factor"
           if (*p == '=')
-            m_nDelayAlways = _ttoi(p + 1); // Take number after the '=' character
+            m_nDelayAlways = atoi(p + 1); // Take number after the '=' character
           else
             // set "sleep now"
-            m_nDelayNow = _ttoi(p);
+            m_nDelayNow = atoi(p);
         }
         // not command special keys, then process as keystring to VKey
         else
@@ -420,12 +425,12 @@ bool CSendKeys::SendKeys(char* KeysString, bool Wait)
             NumTimes = 1;
 
             // Does the key string have also count specifier?
-            t = _tcslen(KeyNames[keyIdx].keyName);
-            if (_tcslen(KeyString) > t)
+            t = strlen(KeyNames[keyIdx].keyName);
+            if (strlen(KeyString) > t)
             {
               p = KeyString + t;
               // Take the specified number of times
-              NumTimes = _ttoi(p);
+              NumTimes = atoi(p);
             }
 
             if (KeyNames[keyIdx].normalkey)

@@ -96,13 +96,38 @@ Notes:
 - You may need to grant Accessibility (and possibly Input Monitoring) permission in System Settings so nanonoise can send keystrokes to Renoise.
 - The MIDI input port list is refreshed when opening the "MIDI in port" menu.
 
+### Windows (MSYS2 / MinGW)
+
+Install the compiler and Qt 5 in an MSYS2 UCRT64 shell:
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-qt5
+```
+
+Then build and run:
+
+```bash
+cd ~/nanonoise
+qmake-qt5 nanonoise.pro
+make -j$(nproc)
+./release/nanonoise.exe
+```
+
+Qt 6 works as well: install `mingw-w64-ucrt-x86_64-qt6-base` and run `qmake`
+instead of `qmake-qt5` (when both versions are installed, `qmake` selects Qt 6
+and `qmake-qt5` selects Qt 5). The same commands work in an MSYS2 MINGW64
+shell with the `mingw-w64-x86_64-*` packages.
+
+Windows builds use the Windows Multimedia (WinMM) MIDI API. WinMM does not
+provide virtual MIDI ports, so the "filtered" MIDI output port available on
+Linux/macOS is not available on Windows. Synthetic keystrokes are sent to the
+foreground window, so Renoise must be focused for the mapped actions to work.
+
 ## Supported operating systems
 
 - [x] Linux - Ubuntu 22.04 - 26.04 LTS.
 - [x] macOS - builds with Qt 5 (Homebrew) and CoreMIDI (tested on Apple Silicon).
-- [ ] Windows - (not tested so far):
-   Needs lot of tweaking in the source code.
-   Send patches and give feedback!
+- [x] Windows - builds with MSYS2/MinGW and Qt 5 or Qt 6, using WinMM MIDI and native key events.
 
 # Contact
 

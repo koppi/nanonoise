@@ -1,5 +1,4 @@
 #include <QDebug>
-#include <QRegExp>
 
 #include "RenoiseKeyBinding.h"
 
@@ -16,10 +15,11 @@ RenoiseKeyBinding::RenoiseKeyBinding( const QDomElement &e )
   binding = e.elementsByTagName("Binding").item(0).firstChild().toText().data();
   key = e.elementsByTagName("Key").item(0).firstChild().toText().data();
 
-  key.replace(QRegExp(" "), "");
-  key.replace(QRegExp("Alt"), "Alt");
-  key.replace(QRegExp("Control"), "Ctrl");
-  // key.replace(QRegExp(" Control "), "Ctrl");
+  // Plain string replacement works on both Qt 5 and Qt 6 (QRegExp was
+  // removed in Qt 6).  The "Alt" replacement in the original code was a
+  // no-op and has been dropped.
+  key.replace(" ", "");
+  key.replace("Control", "Ctrl");
 
   //  qDebug() << "Topic =" << topic << "Binding =" << binding << "Key =" << key << endl;
 

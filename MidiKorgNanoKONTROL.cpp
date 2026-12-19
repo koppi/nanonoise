@@ -630,7 +630,7 @@ void MidiKorgNanoKONTROL::paintEvent(QPaintEvent *)
     p.setFont(f);
     if (selectedRect != - 1) {
       QString txt = renoiseKeystrokes[scene].at(selectedRect);
-      txt.replace(QRegExp("-"), "\n");
+      txt.replace("-", "\n");
 
       p.drawText(help, Qt::AlignCenter, txt);
       p.setBrush(green);
@@ -758,8 +758,8 @@ void MidiKorgNanoKONTROL::midiRecived(MidiEvent *e)
     lastMovedControllerType = MidiIO::MidiCC;
     lastMovedControllerNr = m.at(1).toLatin1();
   } else if (m.size() == 6) {
-    if (m.at(0) == 0xF0 && m.at(1) == 0x7F && m.at(3) == 0x06
-        && m.at(5) == 0xF7) {
+    if (m.at(0).unicode() == 0xF0 && m.at(1).unicode() == 0x7F && m.at(3).unicode() == 0x06
+        && m.at(5).unicode() == 0xF7) {
       lastMovedControllerType = MidiIO::MidiMMC;
       lastMMCCmd = m.at(4).toLatin1();
     }
@@ -799,10 +799,10 @@ void MidiKorgNanoKONTROL::midiRecived(MidiEvent *e)
     update();
   }
 
-  if (controller != -1 && m.size() == 3 && m.at(2) == 0x7F) {
+  if (controller != -1 && m.size() == 3 && m.at(2).unicode() == 0x7F) {
     //qDebug() << renoiseKeystrokes[scene].at(controller);
     x11do->sendKey(renoiseToKeystrokes.value(renoiseKeystrokes[scene].at(controller)), true);
-  } else if (controller != -1 && m.size() == 3 && m.at(2) == 0x00) {
+  } else if (controller != -1 && m.size() == 3 && m.at(2).unicode() == 0x00) {
     //qDebug() << renoiseKeystrokes[scene].at(controller);
     x11do->sendKey(renoiseToKeystrokes.value(renoiseKeystrokes[scene].at(controller)), false);
   }
