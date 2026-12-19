@@ -150,7 +150,7 @@ foreground window, so Renoise must be focused for the mapped actions to work.
 # Contact
 
 * Renoise forum support thread: > Nanonoise - Midi Control Renoise Tool
-  http://www.renoise.com/board/index.php?showtopic=18679
+  https://forum.renoise.com/t/nanonoise-midi-control-renoise-tool-for-linux/23704
 
 ## Thanks
 
