@@ -20,9 +20,8 @@ concurrency:
 
 jobs:
   linux:
-    name: Debian package (${{ matrix.name }})
+    name: Debian package (${{ matrix.name }} ${{ matrix.arch }})
     runs-on: ubuntu-latest
-    container: ${{ matrix.image }}
     strategy:
       fail-fast: false
       matrix:
@@ -30,63 +29,87 @@ jobs:
           - image: ubuntu:22.04
             name: ubuntu-22.04
             suite: jammy
+            arch: amd64
+          - image: ubuntu:22.04
+            name: ubuntu-22.04
+            suite: jammy
+            arch: arm64
           - image: ubuntu:24.04
             name: ubuntu-24.04
             suite: noble
+            arch: amd64
+          - image: ubuntu:24.04
+            name: ubuntu-24.04
+            suite: noble
+            arch: arm64
           - image: debian:bookworm
             name: debian-bookworm
             suite: bookworm
+            arch: amd64
+          - image: debian:bookworm
+            name: debian-bookworm
+            suite: bookworm
+            arch: arm64
           - image: debian:trixie
             name: debian-trixie
             suite: trixie
+            arch: amd64
+          - image: debian:trixie
+            name: debian-trixie
+            suite: trixie
+            arch: arm64
     steps:
-      # The bare distro images have no git, which actions/checkout needs.
-      - name: Install checkout prerequisites
-        run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            git ca-certificates sudo
-          git config --global --add safe.directory '*'
-
       - uses: actions/checkout@v7
 
-      - name: Install build dependencies
-        run: |
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential debhelper fakeroot pkg-config \
-            qtbase5-dev libasound2-dev libx11-dev libxtst-dev
-          rm -f debian/files debian/nanonoise.substvars debian/nanonoise.debhelper.log
-          rm -rf debian/tmp
+      - name: Set up QEMU (for arm64 container emulation)
+        uses: docker/setup-qemu-action@v3
 
-      - name: Set rolling package version
+      # Build inside the distro container matching ${{ matrix.arch }}.
+      # The bare distro images lack git/build tools, so they are installed in
+      # the container. The resulting .deb is copied back into the workspace
+      # with the architecture in its file name.
+      - name: Build Debian package in container
         run: |
-          # Commit time + short sha: monotonically increasing for apt, but it
-          # never appears in a release tag or in an uploaded file name.
-          version="0.0+git$(TZ=UTC git log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd)+g$(git rev-parse --short=8 HEAD)"
-          {
-            echo "nanonoise ($version) ${{ matrix.suite }}; urgency=medium"
-            echo
-            echo "  * Rolling build ${GITHUB_SHA}"
-            echo
-            echo " -- nanonoise CI <ci@users.noreply.github.com>  $(LC_ALL=C date -R)"
-            echo
-            cat debian/changelog
-          } > debian/changelog.new
-          mv debian/changelog.new debian/changelog
+          docker run --rm \
+            --platform linux/${{ matrix.arch }} \
+            -e GITHUB_SHA="$GITHUB_SHA" \
+            -v "$PWD:/workspace:rw" \
+            -w /workspace \
+            ${{ matrix.image }} \
+            bash -euo pipefail -c '
+            set -e
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              git ca-certificates \
+              build-essential debhelper fakeroot pkg-config \
+              qtbase5-dev libasound2-dev libx11-dev libxtst-dev
+            git config --global --add safe.directory "*"
+            rm -f debian/files debian/nanonoise.substvars debian/nanonoise.debhelper.log
+            rm -rf debian/tmp
+            version="0.0+git$(TZ=UTC git log -1 --date=format-local:%Y%m%d%H%M%S --format=%cd)+g$(git rev-parse --short=8 HEAD)"
+            {
+              echo "nanonoise ($version) ${{ matrix.suite }}; urgency=medium"
+              echo
+              echo "  * Rolling build $GITHUB_SHA"
+              echo
+              echo " -- nanonoise CI <ci@users.noreply.github.com>  $(LC_ALL=C date -R)"
+              echo
+              cat debian/changelog
+            } > debian/changelog.new
+            mv debian/changelog.new debian/changelog
+            dpkg-buildpackage -b -us -uc -rfakeroot
+            deb="$(find /workspace/.. -maxdepth 1 -name "nanonoise_*.deb" | head -n 1)"
+            test -n "$deb"
+            cp "$deb" "/workspace/nanonoise-${{ matrix.name }}-${{ matrix.arch }}.deb"
+            '
 
-      - name: Build binary package
-        run: dpkg-buildpackage -b -us -uc -rfakeroot
-
-      - name: Rename artifact
-        run: |
-          deb="$(find .. -maxdepth 1 -name 'nanonoise_*.deb' | head -n 1)"
-          test -n "$deb"
-          cp "$deb" "nanonoise-${{ matrix.name }}.deb"
+      - name: List built package
+        run: ls -lh "nanonoise-${{ matrix.name }}-${{ matrix.arch }}.deb"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: rolling-deb-${{ matrix.name }}
-          path: nanonoise-${{ matrix.name }}.deb
+          name: rolling-deb-${{ matrix.name }}-${{ matrix.arch }}
+          path: nanonoise-${{ matrix.name }}-${{ matrix.arch }}.deb
           if-no-files-found: error
 
   macos:
