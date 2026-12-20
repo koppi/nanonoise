@@ -148,10 +148,43 @@ jobs:
       - name: Build with qmake
         shell: pwsh
         run: |
-          $env:PATH = "C:\ProgramData\chocolatey\bin;" + $env:PATH
           cd $env:GITHUB_WORKSPACE
-          qmake nanonoise.pro
-          make
+          # Chocolatey shims (make, etc.) may be present; ensure they're reachable.
+          $env:PATH = "C:\ProgramData\chocolatey\bin;" + $env:PATH
+          # Locate Qt qmake on the runner: PATH first, then the pre-installed Qt
+          # under C:\Qt, then a chocolatey-installed Qt.
+          $qmake = Get-Command qmake -ErrorAction SilentlyContinue
+          if (-not $qmake) {
+            $qmake = Get-ChildItem -Path "C:\Qt\*\*\bin\qmake.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (-not $qmake) {
+            $qmake = Get-ChildItem -Path "C:\ProgramData\chocolatey\lib\qt*\**\bin\qmake.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (-not $qmake) { throw "qmake not found on the Windows runner; cannot build" }
+          $qmakePath = $qmake.Source
+          if (-not $qmakePath) { $qmakePath = $qmake.FullName }
+          $qmakeDir = Split-Path -Parent $qmakePath
+          $env:PATH = "$qmakeDir;$env:PATH"
+          # Persist so later steps (windeployqt in Collect) find the Qt tools.
+          Add-Content -Path $env:GITHUB_PATH -Value $qmakeDir
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\ProgramData\chocolatey\bin"
+          Write-Host "Using QMAKE: $qmakePath"
+          & "$qmakePath" -query | Out-String
+          & "$qmakePath" nanonoise.pro
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Pick make to match the Qt mkspec.
+          $mkspec = ((& "$qmakePath" -query QMAKE_MKSPEC) -replace "^QMAKE_MKSPEC=","" | ForEach-Object { $_.Trim() } | Select-Object -First 1)
+          Write-Host "QMAKE_MKSPEC: $mkspec"
+          if ($mkspec -like "*msvc*") {
+            cmd /c "call `"C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat`" && nmake"
+          } else {
+            $make = Get-Command mingw32-make -ErrorAction SilentlyContinue
+            if (-not $make) { $make = Get-Command make -ErrorAction SilentlyContinue }
+            if (-not $make) { throw "No make or mingw32-make found" }
+            Write-Host "Using MAKE: $($make.Source)"
+            & $make.Source
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Collect executable and Qt runtime
         shell: bash
