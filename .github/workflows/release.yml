@@ -125,148 +125,25 @@ jobs:
           path: nanonoise-macos-arm64.dmg
           if-no-files-found: error
 
-  windows:
-    name: Windows NSIS installer
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Diagnose Windows Qt tools
-        shell: pwsh
-        run: |
-          Write-Host "=== PATH ==="
-          $env:PATH
-          Write-Host "=== where qmake ==="
-          Get-Command qmake -ErrorAction SilentlyContinue | Format-List -Property Name, Source
-          Get-Command qmake-qt5 -ErrorAction SilentlyContinue | Format-List -Property Name, Source
-          Get-Command qmake6 -ErrorAction SilentlyContinue | Format-List -Property Name, Source
-          Write-Host "=== C:\Qt ==="
-          Get-ChildItem -Path "C:\Qt" -Recurse -Filter "qmake.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
-          Write-Host "=== C:\msys64 ==="
-          Get-ChildItem -Path "C:\msys64\ucrt64\bin" -Filter "qmake*.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name
-
-      - name: Build with qmake
-        shell: pwsh
-        run: |
-          cd $env:GITHUB_WORKSPACE
-          # Chocolatey shims (make, etc.) may be present; ensure they're reachable.
-          $env:PATH = "C:\ProgramData\chocolatey\bin;" + $env:PATH
-          # Locate Qt qmake on the runner: PATH first, then the pre-installed Qt
-          # under C:\Qt, then a chocolatey-installed Qt.
-          $qmake = Get-Command qmake -ErrorAction SilentlyContinue
-          if (-not $qmake) {
-            $qmake = Get-ChildItem -Path "C:\Qt\*\*\bin\qmake.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          }
-          if (-not $qmake) {
-            $qmake = Get-ChildItem -Path "C:\ProgramData\chocolatey\lib\qt*\**\bin\qmake.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          }
-          if (-not $qmake) { throw "qmake not found on the Windows runner; cannot build" }
-          $qmakePath = $qmake.Source
-          if (-not $qmakePath) { $qmakePath = $qmake.FullName }
-          $qmakeDir = Split-Path -Parent $qmakePath
-          $env:PATH = "$qmakeDir;$env:PATH"
-          # Persist so later steps (windeployqt in Collect) find the Qt tools.
-          Add-Content -Path $env:GITHUB_PATH -Value $qmakeDir
-          Add-Content -Path $env:GITHUB_PATH -Value "C:\ProgramData\chocolatey\bin"
-          Write-Host "Using QMAKE: $qmakePath"
-          & "$qmakePath" -query | Out-String
-          & "$qmakePath" nanonoise.pro
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # Pick make to match the Qt mkspec.
-          $mkspec = ((& "$qmakePath" -query QMAKE_MKSPEC) -replace "^QMAKE_MKSPEC=","" | ForEach-Object { $_.Trim() } | Select-Object -First 1)
-          Write-Host "QMAKE_MKSPEC: $mkspec"
-          if ($mkspec -like "*msvc*") {
-            cmd /c "call `"C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat`" && nmake"
-          } else {
-            $make = Get-Command mingw32-make -ErrorAction SilentlyContinue
-            if (-not $make) { $make = Get-Command make -ErrorAction SilentlyContinue }
-            if (-not $make) { throw "No make or mingw32-make found" }
-            Write-Host "Using MAKE: $($make.Source)"
-            & $make.Source
-          }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Collect executable and Qt runtime
-        shell: bash
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          set -e
-          mkdir -p dist
-          exe="$(find . -type f -name 'nanonoise.exe' -not -path './dist/*' | head -n 1)"
-          test -n "$exe"
-          cp "$exe" dist/nanonoise.exe
-          windeployqt --release --compiler-runtime --no-translations \
-            --no-opengl-sw --dir dist dist/nanonoise.exe
-
-      - name: Write NSIS script
-        shell: pwsh
-        run: |
-          @'
-          Name "nanonoise"
-          Caption "nanonoise Setup"
-          OutFile "nanonoise-install.exe"
-          InstallDir "$PROGRAMFILES\nanonoise"
-          RequestExecutionLevel admin
-          SetCompressor lzma
-
-          Page directory
-          Page instfiles
-
-          UninstPage uninstConfirm
-          UninstPage instfiles
-
-          Section "nanonoise (required)"
-            SectionIn RO
-            SetOutPath "$INSTDIR"
-            File /r "dist\*.*"
-            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise" "DisplayName" "nanonoise"
-            WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise" "UninstallString" '"$INSTDIR\uninstall.exe"'
-            WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise" "NoModify" 1
-            WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise" "NoRepair" 1
-            WriteUninstaller "$INSTDIR\uninstall.exe"
-          SectionEnd
-
-          Section "Start Menu Shortcuts"
-            CreateDirectory "$SMPROGRAMS\nanonoise"
-            CreateShortcut "$SMPROGRAMS\nanonoise\nanonoise.lnk" "$INSTDIR\nanonoise.exe"
-            CreateShortcut "$SMPROGRAMS\nanonoise\Uninstall.lnk" "$INSTDIR\uninstall.exe"
-          SectionEnd
-
-          Section "Uninstall"
-            DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nanonoise"
-            Delete "$SMPROGRAMS\nanonoise\*.lnk"
-            RMDir "$SMPROGRAMS\nanonoise"
-            RMDir /r "$INSTDIR"
-          SectionEnd
-          '@ | Set-Content -Path installer.nsi -Encoding utf8
-
-      - name: Install NSIS
-        shell: pwsh
-        run: choco install nsis --yes --no-progress
-
-      - name: Build installer
-        shell: pwsh
-        run: |
-          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
-          if (-not $makensis) {
-            foreach ($candidate in @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")) {
-              if (Test-Path $candidate) { $makensis = $candidate; break }
-            }
-          }
-          if (-not $makensis) { throw "makensis not found" }
-          & $makensis installer.nsi
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Move-Item -Force nanonoise-install.exe nanonoise-windows.exe
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rolling-exe-windows
-          path: nanonoise-windows.exe
-          if-no-files-found: error
+  # Disabled for now: Windows NSIS installer build (qtbase/qmake not reliably
+  # available on the windows-latest runner). Re-enable once qmake can be located
+  # consistently.
+  #
+  # windows:
+  #   name: Windows NSIS installer
+  #   runs-on: windows-latest
+  #   steps:
+  #     ...
+  #
+  #   - uses: actions/upload-artifact@v4
+  #     with:
+  #       name: rolling-exe-windows
+  #       path: nanonoise-windows.exe
+  #       if-no-files-found: error
 
   release:
     name: Publish rolling release
-    needs: [linux, macos, windows]
+    needs: [linux, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
