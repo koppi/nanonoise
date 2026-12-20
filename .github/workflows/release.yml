@@ -48,7 +48,7 @@ jobs:
             git ca-certificates sudo
           git config --global --add safe.directory '*'
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install build dependencies
         run: |
@@ -83,7 +83,7 @@ jobs:
           test -n "$deb"
           cp "$deb" "nanonoise-${{ matrix.name }}.deb"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rolling-deb-${{ matrix.name }}
           path: nanonoise-${{ matrix.name }}.deb
@@ -93,7 +93,7 @@ jobs:
     name: macOS DMG
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Qt
         run: brew install qtbase
@@ -119,7 +119,7 @@ jobs:
           hdiutil create -volname nanonoise -srcfolder nanonoise.app \
             -ov -format UDZO nanonoise-macos-arm64.dmg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rolling-dmg-macos-arm64
           path: nanonoise-macos-arm64.dmg
@@ -135,7 +135,7 @@ jobs:
   #   steps:
   #     ...
   #
-  #   - uses: actions/upload-artifact@v4
+  #   - uses: actions/upload-artifact@v7
   #     with:
   #       name: rolling-exe-windows
   #       path: nanonoise-windows.exe
@@ -148,7 +148,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: rolling-*
           path: dist
@@ -157,7 +157,7 @@ jobs:
       - name: List assets
         run: ls -lh dist
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: rolling
           target_commitish: ${{ github.sha }}
